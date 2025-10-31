@@ -21,6 +21,7 @@ public class PengelolaanKontakFrame extends javax.swing.JFrame {
         setLocationRelativeTo(null);
         setResizable(false);
         
+        
         controller = new KontakController();
         model = new DefaultTableModel(new String[]
 
@@ -174,6 +175,136 @@ public class PengelolaanKontakFrame extends javax.swing.JFrame {
             loadContacts();
         }
     }
+    private void exportToCSV() {
+        JFileChooser fileChooser = new JFileChooser();
+        fileChooser.setDialogTitle("Simpan File CSV");
+        int userSelection = fileChooser.showSaveDialog(this);
+        if (userSelection == JFileChooser.APPROVE_OPTION) {
+            File fileToSave = fileChooser.getSelectedFile();
+            // Tambahkan ekstensi .csv jika pengguna tidak menambahkannya
+            if (!fileToSave.getAbsolutePath().endsWith(".csv")) {
+                fileToSave = new File(fileToSave.getAbsolutePath() + ".csv");
+            }
+            
+            try (BufferedWriter writer = new BufferedWriter(new FileWriter(fileToSave))) {
+                writer.write("ID,Nama,Nomor Telepon,Kategori\n"); // Header CSV
+                for (int i = 0; i < model.getRowCount(); i++) {
+                    writer.write(
+                        model.getValueAt(i, 0) + "," +
+                        model.getValueAt(i, 1) + "," +
+                        model.getValueAt(i, 2) + "," +
+                        model.getValueAt(i, 3) + "\n"
+                    );
+                }
+                JOptionPane.showMessageDialog(this, "Data berhasil diekspor ke " + fileToSave.getAbsolutePath());
+            } catch (IOException ex) {
+                showError("Gagal menulis file: " + ex.getMessage());
+            }
+        }
+    }
+    private void importFromCSV() {
+        showCSVGuide();
+        int confirm = JOptionPane.showConfirmDialog(
+            this,
+            "Apakah Anda yakin file CSV yang dipilih sudah sesuai dengan format?",
+            "Konfirmasi Impor CSV",
+            JOptionPane.YES_NO_OPTION
+        );
+        if (confirm == JOptionPane.YES_OPTION) {
+            JFileChooser fileChooser = new JFileChooser();
+            fileChooser.setDialogTitle("Pilih File CSV");
+            int userSelection = fileChooser.showOpenDialog(this);
+            
+            if (userSelection == JFileChooser.APPROVE_OPTION) {
+                File fileToOpen = fileChooser.getSelectedFile();
+                
+                try (BufferedReader reader = new BufferedReader(new
+                FileReader(fileToOpen))) {
+                String line = reader.readLine(); // Baca header
+                if (!validateCSVHeader(line)) {
+                    JOptionPane.showMessageDialog(this, "Format header CSV tidak valid. Pastikan header adalah: ID,Nama,Nomor Telepon,Kategori","Kesalahan CSV", 
+                    JOptionPane.ERROR_MESSAGE);
+                    return;
+                }
+                int rowCount = 0;
+                int errorCount = 0;
+                int duplicateCount = 0;
+                StringBuilder errorLog = new StringBuilder("Baris dengan kesalahan:\n");
+                
+                while ((line = reader.readLine()) != null) {
+                rowCount++;
+                String[] data = line.split(",");
+
+                    if (data.length != 4) {
+                        errorCount++;
+                        errorLog.append("Baris ").append(rowCount + 1).append(": Format kolom tidak sesuai.\n");
+                        continue;
+                    }
+                    
+                    String nama = data[1].trim();
+                    String nomorTelepon = data[2].trim();
+                    String kategori = data[3].trim();
+                    if (nama.isEmpty() || nomorTelepon.isEmpty()) {
+                        errorCount++;
+                        errorLog.append("Baris ").append(rowCount + 1).append(": Nama atau Nomor Telepon kosong.\n");
+                        continue;
+                    }
+                    
+                    if (!validatePhoneNumber(nomorTelepon)) {
+                        errorCount++;
+                        errorLog.append("Baris ").append(rowCount + 1).append(": Nomor Telepon tidak valid.\n");
+                        continue;
+                    }
+                    try {
+                        if
+                            (controller.isDuplicatePhoneNumber(nomorTelepon, null)) {
+                            duplicateCount++;
+
+                            errorLog.append("Baris ").append(rowCount + 1).append(": Kontak sudah ada.\n");
+                            continue;
+                        }
+                    } catch (SQLException ex) {
+                        Logger.getLogger(PengelolaanKontakFrame.class.getName()).log(Level.SEVERE, null, ex);
+                    }
+                    
+                    try {
+                        controller.addContact(nama, nomorTelepon, kategori);
+                    } catch (SQLException ex) {
+                        errorCount++;
+                        errorLog.append("Baris ").append(rowCount + 1).append(": Gagal menyimpan ke database - ").append(ex.getMessage()).append("\n");
+                    }
+                }
+                loadContacts();
+                    if (errorCount > 0 || duplicateCount > 0) {
+                        errorLog.append("\nTotal baris dengan kesalahan: ").append(errorCount).append("\n");
+                        errorLog.append("Total baris duplikat: ").append(duplicateCount).append("\n");
+                        JOptionPane.showMessageDialog(this,
+                        errorLog.toString(), "Kesalahan Impor", JOptionPane.WARNING_MESSAGE);
+                    } else {
+                    JOptionPane.showMessageDialog(this, "Semua data berhasil diimpor.");
+                    }
+                } catch (IOException ex) {
+                    showError("Gagal membaca file: " + ex.getMessage());
+                }
+            }
+        }
+    }
+    private void showCSVGuide() {
+        String guideMessage = "Format CSV untuk impor data:\n" +
+            "- Header wajib: ID, Nama, Nomor Telepon, Kategori\n" +
+            "- ID dapat kosong (akan diisi otomatis)\n" +
+            "- Nama dan Nomor Telepon wajib diisi\n" +
+            "- Contoh isi file CSV:\n" +
+            " 1, Andi, 08123456789, Teman\n" +
+            " 2, Budi Doremi, 08567890123, Keluarga\n\n" +
+            "Pastikan file CSV sesuai format sebelum melakukan impor.";
+            JOptionPane.showMessageDialog(this, guideMessage, "Panduan Format CSV", JOptionPane.INFORMATION_MESSAGE);
+        }
+    
+    private boolean validateCSVHeader(String header) {
+        return header != null &&
+    header.trim().equalsIgnoreCase("ID,Nama,Nomor Telepon,Kategori");
+    }
 
     /**
      * This method is called from within the constructor to initialize the form.
@@ -200,8 +331,8 @@ public class PengelolaanKontakFrame extends javax.swing.JFrame {
         btnHapus = new javax.swing.JButton();
         jScrollPane1 = new javax.swing.JScrollPane();
         tblKontak = new javax.swing.JTable();
-        jButton1 = new javax.swing.JButton();
-        jButton2 = new javax.swing.JButton();
+        btnExport = new javax.swing.JButton();
+        btnImport = new javax.swing.JButton();
 
         setDefaultCloseOperation(javax.swing.WindowConstants.EXIT_ON_CLOSE);
         setTitle("Aplikasi Pengelolaan Kontak");
@@ -216,7 +347,7 @@ public class PengelolaanKontakFrame extends javax.swing.JFrame {
             jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, jPanel1Layout.createSequentialGroup()
                 .addContainerGap()
-                .addComponent(jLabel1, javax.swing.GroupLayout.DEFAULT_SIZE, 518, Short.MAX_VALUE)
+                .addComponent(jLabel1, javax.swing.GroupLayout.DEFAULT_SIZE, 530, Short.MAX_VALUE)
                 .addContainerGap())
         );
         jPanel1Layout.setVerticalGroup(
@@ -289,9 +420,19 @@ public class PengelolaanKontakFrame extends javax.swing.JFrame {
         });
         jScrollPane1.setViewportView(tblKontak);
 
-        jButton1.setText("Export");
+        btnExport.setText("Export");
+        btnExport.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                btnExportActionPerformed(evt);
+            }
+        });
 
-        jButton2.setText("Import");
+        btnImport.setText("Import");
+        btnImport.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                btnImportActionPerformed(evt);
+            }
+        });
 
         javax.swing.GroupLayout jPanel2Layout = new javax.swing.GroupLayout(jPanel2);
         jPanel2.setLayout(jPanel2Layout);
@@ -307,7 +448,7 @@ public class PengelolaanKontakFrame extends javax.swing.JFrame {
                         .addGap(18, 18, 18)
                         .addComponent(btnHapus))
                     .addGroup(jPanel2Layout.createSequentialGroup()
-                        .addGap(39, 39, 39)
+                        .addGap(45, 45, 45)
                         .addGroup(jPanel2Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                             .addComponent(jScrollPane1, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                             .addGroup(jPanel2Layout.createSequentialGroup()
@@ -323,12 +464,12 @@ public class PengelolaanKontakFrame extends javax.swing.JFrame {
                                         .addComponent(txtNomorTelepon)
                                         .addComponent(cmbKategori, 0, 321, Short.MAX_VALUE))
                                     .addComponent(txtPencarian, javax.swing.GroupLayout.PREFERRED_SIZE, 321, javax.swing.GroupLayout.PREFERRED_SIZE))))))
-                .addContainerGap(39, Short.MAX_VALUE))
+                .addContainerGap(45, Short.MAX_VALUE))
             .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, jPanel2Layout.createSequentialGroup()
                 .addGap(0, 0, Short.MAX_VALUE)
-                .addComponent(jButton1)
+                .addComponent(btnExport)
                 .addGap(18, 18, 18)
-                .addComponent(jButton2)
+                .addComponent(btnImport)
                 .addGap(41, 41, 41))
         );
         jPanel2Layout.setVerticalGroup(
@@ -359,8 +500,8 @@ public class PengelolaanKontakFrame extends javax.swing.JFrame {
                 .addComponent(jScrollPane1, javax.swing.GroupLayout.PREFERRED_SIZE, 295, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addGap(18, 18, 18)
                 .addGroup(jPanel2Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                    .addComponent(jButton1)
-                    .addComponent(jButton2))
+                    .addComponent(btnExport)
+                    .addComponent(btnImport))
                 .addContainerGap(21, Short.MAX_VALUE))
         );
 
@@ -378,7 +519,7 @@ public class PengelolaanKontakFrame extends javax.swing.JFrame {
     }//GEN-LAST:event_btnTambahActionPerformed
 
     private void btnEditActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnEditActionPerformed
-       editContact(); 
+        editContact(); 
     }//GEN-LAST:event_btnEditActionPerformed
 
     private void tblKontakMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_tblKontakMouseClicked
@@ -389,12 +530,20 @@ public class PengelolaanKontakFrame extends javax.swing.JFrame {
     }//GEN-LAST:event_tblKontakMouseClicked
 
     private void btnHapusActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnHapusActionPerformed
-       deleteContact();
+        deleteContact();
     }//GEN-LAST:event_btnHapusActionPerformed
 
     private void txtPencarianKeyTyped(java.awt.event.KeyEvent evt) {//GEN-FIRST:event_txtPencarianKeyTyped
         searchContact();
     }//GEN-LAST:event_txtPencarianKeyTyped
+
+    private void btnExportActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnExportActionPerformed
+        exportToCSV();       
+    }//GEN-LAST:event_btnExportActionPerformed
+
+    private void btnImportActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnImportActionPerformed
+        importFromCSV();        
+    }//GEN-LAST:event_btnImportActionPerformed
 
     /**
      * @param args the command line arguments
@@ -433,11 +582,11 @@ public class PengelolaanKontakFrame extends javax.swing.JFrame {
 
     // Variables declaration - do not modify//GEN-BEGIN:variables
     private javax.swing.JButton btnEdit;
+    private javax.swing.JButton btnExport;
     private javax.swing.JButton btnHapus;
+    private javax.swing.JButton btnImport;
     private javax.swing.JButton btnTambah;
     private javax.swing.JComboBox<String> cmbKategori;
-    private javax.swing.JButton jButton1;
-    private javax.swing.JButton jButton2;
     private javax.swing.JLabel jLabel1;
     private javax.swing.JLabel jLabel2;
     private javax.swing.JLabel jLabel3;
